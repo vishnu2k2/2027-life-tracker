@@ -32,7 +32,7 @@ function getDefaultData() {
     focusText:
       'Build a ₹50,000 emergency fund, set aside ₹12,000 for the June Bangalore trip, build an athletic physique, improve consistency and mental wellbeing, and steadily develop Computer Vision + Applied AI skills toward a higher-paying role.',
     assumptions: {
-      startingEmergencyFund: 20000,
+      startingEmergencyFund: 0,
       emergencyFundTarget: 50000,
       bangaloreTripBudget: 12000,
       monthlySavingsJanFeb: 7000,
@@ -52,9 +52,9 @@ function getDefaultData() {
         area: 'Finance',
         goal: 'Build an emergency fund',
         target: '₹50,000',
-        starting: '₹20,000 currently set aside for immediate emergency use',
+        starting: '₹0 starting balance',
         targetDate: '2027-12-31',
-        notes: 'The remaining gap is ₹30,000 if the starting balance is still ₹20,000.',
+        notes: 'Full ₹50,000 target to be built across 2027.',
         status: 'In Progress'
       },
       {
