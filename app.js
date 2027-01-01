@@ -1078,10 +1078,11 @@ function renderSync(el) {
           <input type="checkbox" id="autoSyncSheets" ${cfg.autoSyncSheets ? 'checked' : ''} />
           Auto-sync to Google Sheets whenever I make changes
         </label>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:12px;">
           <button class="btn btn-primary" id="pushSheetsBtn">☁ Push to Google Sheets</button>
           <button class="btn btn-outline" id="pullSheetsBtn">⬇ Pull from Google Sheets</button>
         </div>
+        <button class="btn btn-outline btn-sm" id="copyDeviceLinkBtn">🔗 Copy One-Click Setup Link for Phone / Other Device</button>
       </div>
 
       <div class="card">
@@ -1147,6 +1148,27 @@ function renderSync(el) {
     }
   });
 
+  document.getElementById('copyDeviceLinkBtn').addEventListener('click', async () => {
+    const sheetsUrl = document.getElementById('sheetsUrl').value.trim();
+    const sheetsSecret = document.getElementById('sheetsSecret').value.trim();
+    if (!sheetsUrl) {
+      alert('Enter your Google Apps Script Web App URL first.');
+      return;
+    }
+    const payload = btoa(unescape(encodeURIComponent(JSON.stringify({
+      sheetsUrl,
+      sheetsSecret,
+      autoSyncSheets: true
+    }))));
+    const setupUrl = `${window.location.origin}${window.location.pathname}#sync=${payload}`;
+    try {
+      await navigator.clipboard.writeText(setupUrl);
+      showToast('One-click setup link copied! Open it on your phone.');
+    } catch {
+      prompt('Copy this setup link and open it on your phone:', setupUrl);
+    }
+  });
+
   document.getElementById('autoSyncSheets').addEventListener('change', (e) => {
     const sheetsUrl = document.getElementById('sheetsUrl').value.trim();
     const sheetsSecret = document.getElementById('sheetsSecret').value.trim();
@@ -1203,6 +1225,60 @@ function exportJSON() {
   showToast('JSON backup downloaded');
 }
 
+async function globalSaveAndSync() {
+  saveState(state);
+  const cfg = loadSyncConfig();
+  const statusEl = document.getElementById('syncStatusText');
+  if (!cfg.sheetsUrl) {
+    showToast('Saved locally! Link Google Sheets in Sync tab to cloud-sync.');
+    switchTab('sync');
+    return;
+  }
+  try {
+    statusEl.textContent = 'Syncing to Sheets...';
+    showToast('Saving & syncing to Google Sheets...');
+    await pushToGoogleSheets(state, cfg.sheetsUrl, cfg.sheetsSecret);
+    statusEl.textContent = 'Synced to Sheets ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    showToast('Saved & synced to Google Sheets!');
+  } catch (err) {
+    statusEl.textContent = 'Sheets sync failed';
+    alert('Saved locally, but Google Sheets sync failed: ' + err.message);
+  }
+}
+
+async function autoPullOnStartup() {
+  const hash = window.location.hash || '';
+  if (hash.startsWith('#sync=')) {
+    try {
+      const encoded = hash.slice(6);
+      const decoded = JSON.parse(decodeURIComponent(escape(atob(encoded))));
+      if (decoded && decoded.sheetsUrl) {
+        saveSyncConfig(decoded);
+        history.replaceState(null, '', window.location.pathname + window.location.search);
+        showToast('Device linked to Google Sheets! Pulling data...');
+      }
+    } catch (e) {
+      console.error('Invalid setup link:', e);
+    }
+  }
+
+  const cfg = loadSyncConfig();
+  if (!cfg.sheetsUrl) return;
+
+  const statusEl = document.getElementById('syncStatusText');
+  try {
+    statusEl.textContent = 'Pulling from Sheets...';
+    const remote = await pullFromGoogleSheets(cfg.sheetsUrl, cfg.sheetsSecret);
+    state = { ...getDefaultData(), ...remote };
+    saveState(state);
+    statusEl.textContent = 'Synced from Sheets ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    render();
+  } catch (err) {
+    console.warn('Auto-pull skipped/failed:', err.message);
+    statusEl.textContent = 'Offline / Local';
+  }
+}
+
 /* ==================== INIT ==================== */
 document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('todayBadge').textContent = new Date().toLocaleDateString('en-IN', {
@@ -1220,6 +1296,7 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('sidebar').classList.remove('open');
   });
 
+  document.getElementById('globalSaveSyncBtn').addEventListener('click', globalSaveAndSync);
   document.getElementById('quickExportBtn').addEventListener('click', exportJSON);
 
   const themeBtn = document.getElementById('themeToggleBtn');
@@ -1235,4 +1312,5 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
   render();
+  autoPullOnStartup();
 });
