@@ -401,3 +401,36 @@ async function pullFromGitHubGist(token, gistId) {
   }
   return JSON.parse(file.content);
 }
+
+// Google Sheets (Apps Script Web App) Sync
+async function pushToGoogleSheets(state, webAppUrl, secret) {
+  if (!webAppUrl) throw new Error('Google Apps Script Web App URL is required.');
+  const res = await fetch(webAppUrl, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ secret: secret || '', state })
+  });
+  if (!res.ok) {
+    throw new Error(`Google Sheets HTTP error (${res.status})`);
+  }
+  const data = await res.json();
+  if (!data.ok) {
+    throw new Error(data.error || 'Failed to sync to Google Sheets.');
+  }
+  return data;
+}
+
+async function pullFromGoogleSheets(webAppUrl, secret) {
+  if (!webAppUrl) throw new Error('Google Apps Script Web App URL is required.');
+  const sep = webAppUrl.includes('?') ? '&' : '?';
+  const url = secret ? `${webAppUrl}${sep}secret=${encodeURIComponent(secret)}` : webAppUrl;
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Google Sheets HTTP error (${res.status})`);
+  }
+  const data = await res.json();
+  if (!data.ok || !data.state) {
+    throw new Error(data.error || 'Failed to pull data from Google Sheets.');
+  }
+  return data.state;
+}

@@ -64,10 +64,28 @@ function showToast(msg) {
   setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+let autoSyncTimer = null;
+
 function persist(msg) {
   saveState(state);
   if (msg) showToast(msg);
-  document.getElementById('syncStatusText').textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const statusEl = document.getElementById('syncStatusText');
+  statusEl.textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+  const cfg = loadSyncConfig();
+  if (cfg.autoSyncSheets && cfg.sheetsUrl) {
+    clearTimeout(autoSyncTimer);
+    statusEl.textContent = 'Syncing to Sheets...';
+    autoSyncTimer = setTimeout(async () => {
+      try {
+        await pushToGoogleSheets(state, cfg.sheetsUrl, cfg.sheetsSecret);
+        statusEl.textContent = 'Synced to Sheets ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      } catch (err) {
+        statusEl.textContent = 'Sheets sync failed';
+        console.error('Auto-sync error:', err);
+      }
+    }, 1200);
+  }
 }
 
 function escapeHtml(str) {
@@ -1038,70 +1056,114 @@ function renderReviews(el) {
   });
 }
 
-/* ==================== 9. SYNC & FREE HOSTING ==================== */
+/* ==================== 9. SYNC & GOOGLE SHEETS ==================== */
 function renderSync(el) {
   const cfg = loadSyncConfig();
   el.innerHTML = `
     <div class="grid-2">
       <div class="card">
-        <div class="card-header"><h3 class="card-title">💾 Local Backup (Export / Import JSON)</h3></div>
+        <div class="card-header"><h3 class="card-title">📊 Google Sheets Live Sync (Recommended)</h3></div>
+        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
+          Store all your tasks, journal entries, and 2027 trackers directly in your own Google Sheet and sync across phone, tablet, and laptop.
+        </p>
+        <div class="journal-field">
+          <label>Google Apps Script Web App URL</label>
+          <input type="url" id="sheetsUrl" placeholder="https://script.google.com/macros/s/.../exec" value="${escapeHtml(cfg.sheetsUrl || '')}" />
+        </div>
+        <div class="journal-field">
+          <label>Secret Passphrase (optional — must match SYNC_SECRET in script)</label>
+          <input type="password" id="sheetsSecret" placeholder="Leave blank if not set in script" value="${escapeHtml(cfg.sheetsSecret || '')}" />
+        </div>
+        <label style="display:flex; align-items:center; gap:8px; font-size:0.85rem; margin-bottom:14px; cursor:pointer;">
+          <input type="checkbox" id="autoSyncSheets" ${cfg.autoSyncSheets ? 'checked' : ''} />
+          Auto-sync to Google Sheets whenever I make changes
+        </label>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="pushSheetsBtn">☁ Push to Google Sheets</button>
+          <button class="btn btn-outline" id="pullSheetsBtn">⬇ Pull from Google Sheets</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3 class="card-title">💾 Local Backup & Reset</h3></div>
         <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:14px;">
-          Download your entire 2027 tracker, tasks, and journal as a single JSON file to move between devices or keep a safe backup.
+          Optional offline backup as a JSON file, or reset back to your original 2027 Excel workbook defaults.
         </p>
         <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:16px;">
-          <button class="btn btn-primary" id="exportJsonBtn">⬇ Export JSON Backup</button>
+          <button class="btn btn-outline" id="exportJsonBtn">⬇ Export JSON</button>
           <label class="btn btn-outline" style="cursor:pointer;">
-            ⬆ Import JSON Backup
+            ⬆ Import JSON
             <input type="file" id="importJsonInput" accept=".json" style="display:none;" />
           </label>
         </div>
         <hr style="border:none; border-top:1px solid var(--border); margin:16px 0;" />
         <button class="btn btn-danger btn-sm" id="resetDefaultsBtn">Reset to 2027 Excel Defaults</button>
       </div>
-
-      <div class="card">
-        <div class="card-header"><h3 class="card-title">☁️ Free Cross-Device Sync (GitHub Gist)</h3></div>
-        <p style="font-size:0.85rem; color:var(--text-muted); margin-bottom:12px;">
-          Sync your data across phone, tablet, and laptop using a private GitHub Gist (100% free, no backend server needed).
-        </p>
-        <div class="journal-field">
-          <label>GitHub Personal Access Token (gist scope)</label>
-          <input type="password" id="gistToken" placeholder="ghp_..." value="${escapeHtml(cfg.token || '')}" />
-        </div>
-        <div class="journal-field">
-          <label>Gist ID (leave blank on first push; copy to other devices)</label>
-          <input type="text" id="gistId" placeholder="Auto-filled after first push" value="${escapeHtml(cfg.gistId || '')}" />
-        </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap;">
-          <button class="btn btn-primary" id="pushGistBtn">☁ Push to Cloud</button>
-          <button class="btn btn-outline" id="pullGistBtn">⬇ Pull from Cloud</button>
-        </div>
-      </div>
     </div>
 
     <div class="card">
-      <div class="card-header"><h3 class="card-title">🌐 Host Free in 2 Minutes (Access From Any Device)</h3></div>
-      <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:20px; font-size:0.88rem;">
-        <div>
-          <h4 style="color:var(--teal); margin-bottom:6px;">Option A: Netlify Drop (Fastest — No Git needed)</h4>
-          <ol style="padding-left:18px; display:flex; flex-direction:column; gap:6px;">
-            <li>Open <strong>app.netlify.com/drop</strong> and sign in (free).</li>
-            <li>Drag & drop the <code>2027-life-tracker</code> folder onto the page.</li>
-            <li>You get an instant HTTPS URL (e.g. <code>https://my-2027-tracker.netlify.app</code>) to bookmark on your phone and laptop.</li>
-          </ol>
-        </div>
-        <div>
-          <h4 style="color:var(--teal); margin-bottom:6px;">Option B: GitHub Pages (Free Forever)</h4>
-          <ol style="padding-left:18px; display:flex; flex-direction:column; gap:6px;">
-            <li>Create a new GitHub repo (e.g. <code>2027-life-tracker</code>).</li>
-            <li>Push this folder's files to the <code>main</code> branch.</li>
-            <li>Go to <strong>Settings → Pages → Branch: main / (root) → Save</strong>.</li>
-            <li>Access anytime at <code>https://&lt;username&gt;.github.io/2027-life-tracker/</code>.</li>
-          </ol>
-        </div>
+      <div class="card-header">
+        <h3 class="card-title">🔗 How to Link Google Sheets (4 Simple Steps)</h3>
+        <button class="btn btn-outline btn-sm" id="copyScriptBtn">📋 Copy Apps Script Code</button>
       </div>
+      <ol style="padding-left:20px; display:flex; flex-direction:column; gap:8px; font-size:0.88rem;">
+        <li>Open <a href="https://sheets.new" target="_blank" style="color:var(--teal); font-weight:600;">sheets.new</a> to create a new Google Sheet (e.g., name it <strong>2027 Life Tracker</strong>).</li>
+        <li>In Google Sheets, click <strong>Extensions → Apps Script</strong>.</li>
+        <li>Delete any existing code, click <strong>Copy Apps Script Code</strong> above (or copy <code>google-apps-script.js</code>), paste it in, and click <strong>Save</strong> (💾).</li>
+        <li>Click <strong>Deploy → New deployment → Select type: Web app</strong>, set <strong>Execute as: Me</strong> and <strong>Who has access: Anyone</strong>, click <strong>Deploy</strong>, authorize access, and paste the <strong>Web app URL</strong> into the box above!</li>
+      </ol>
     </div>
   `;
+
+  document.getElementById('pushSheetsBtn').addEventListener('click', async () => {
+    const sheetsUrl = document.getElementById('sheetsUrl').value.trim();
+    const sheetsSecret = document.getElementById('sheetsSecret').value.trim();
+    const autoSyncSheets = document.getElementById('autoSyncSheets').checked;
+    try {
+      showToast('Syncing to Google Sheets...');
+      await pushToGoogleSheets(state, sheetsUrl, sheetsSecret);
+      saveSyncConfig({ ...cfg, sheetsUrl, sheetsSecret, autoSyncSheets });
+      document.getElementById('syncStatusText').textContent = 'Synced to Sheets ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      showToast('Synced to Google Sheets!');
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById('pullSheetsBtn').addEventListener('click', async () => {
+    const sheetsUrl = document.getElementById('sheetsUrl').value.trim();
+    const sheetsSecret = document.getElementById('sheetsSecret').value.trim();
+    const autoSyncSheets = document.getElementById('autoSyncSheets').checked;
+    try {
+      showToast('Pulling from Google Sheets...');
+      const remote = await pullFromGoogleSheets(sheetsUrl, sheetsSecret);
+      saveSyncConfig({ ...cfg, sheetsUrl, sheetsSecret, autoSyncSheets });
+      state = { ...getDefaultData(), ...remote };
+      saveState(state);
+      showToast('Loaded latest data from Google Sheets!');
+      render();
+    } catch (err) {
+      alert(err.message);
+    }
+  });
+
+  document.getElementById('autoSyncSheets').addEventListener('change', (e) => {
+    const sheetsUrl = document.getElementById('sheetsUrl').value.trim();
+    const sheetsSecret = document.getElementById('sheetsSecret').value.trim();
+    saveSyncConfig({ ...cfg, sheetsUrl, sheetsSecret, autoSyncSheets: e.target.checked });
+    showToast(e.target.checked ? 'Auto-sync enabled' : 'Auto-sync disabled');
+  });
+
+  document.getElementById('copyScriptBtn').addEventListener('click', async () => {
+    try {
+      const res = await fetch('google-apps-script.js');
+      const text = await res.text();
+      await navigator.clipboard.writeText(text);
+      showToast('Apps Script code copied to clipboard!');
+    } catch {
+      alert('Could not auto-copy. Open google-apps-script.js in your GitHub repo and copy it.');
+    }
+  });
 
   document.getElementById('exportJsonBtn').addEventListener('click', exportJSON);
   document.getElementById('importJsonInput').addEventListener('change', (e) => {
@@ -1126,35 +1188,6 @@ function renderSync(el) {
       state = getDefaultData();
       persist('Reset to 2027 defaults');
       render();
-    }
-  });
-
-  document.getElementById('pushGistBtn').addEventListener('click', async () => {
-    const token = document.getElementById('gistToken').value.trim();
-    const gistId = document.getElementById('gistId').value.trim();
-    try {
-      showToast('Pushing to GitHub Gist...');
-      const newId = await pushToGitHubGist(state, token, gistId);
-      saveSyncConfig({ token, gistId: newId });
-      document.getElementById('gistId').value = newId;
-      showToast('Synced to cloud! Gist ID: ' + newId);
-    } catch (err) {
-      alert(err.message);
-    }
-  });
-
-  document.getElementById('pullGistBtn').addEventListener('click', async () => {
-    const token = document.getElementById('gistToken').value.trim();
-    const gistId = document.getElementById('gistId').value.trim();
-    try {
-      showToast('Pulling from GitHub Gist...');
-      const remote = await pullFromGitHubGist(token, gistId);
-      saveSyncConfig({ token, gistId });
-      state = { ...getDefaultData(), ...remote };
-      persist('Pulled latest data from cloud!');
-      render();
-    } catch (err) {
-      alert(err.message);
     }
   });
 }
