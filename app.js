@@ -64,24 +64,34 @@ function showToast(msg) {
   setTimeout(() => el.classList.remove('show'), 2600);
 }
 
+const PENDING_SYNC_KEY = 'tracker_2027_pending_sync';
 let autoSyncTimer = null;
 
 function persist(msg) {
   saveState(state);
   if (msg) showToast(msg);
   const statusEl = document.getElementById('syncStatusText');
-  statusEl.textContent = 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  statusEl.textContent = navigator.onLine
+    ? 'Saved ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : 'Offline (saved locally)';
 
   const cfg = loadSyncConfig();
+  if (!navigator.onLine) {
+    if (cfg.sheetsUrl) localStorage.setItem(PENDING_SYNC_KEY, '1');
+    return;
+  }
+
   if (cfg.autoSyncSheets && cfg.sheetsUrl) {
     clearTimeout(autoSyncTimer);
     statusEl.textContent = 'Syncing to Sheets...';
     autoSyncTimer = setTimeout(async () => {
       try {
         await pushToGoogleSheets(state, cfg.sheetsUrl, cfg.sheetsSecret);
+        localStorage.removeItem(PENDING_SYNC_KEY);
         statusEl.textContent = 'Synced to Sheets ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
       } catch (err) {
-        statusEl.textContent = 'Sheets sync failed';
+        localStorage.setItem(PENDING_SYNC_KEY, '1');
+        statusEl.textContent = 'Pending sync (offline)';
         console.error('Auto-sync error:', err);
       }
     }, 1200);
@@ -1266,7 +1276,22 @@ async function autoPullOnStartup() {
   if (!cfg.sheetsUrl) return;
 
   const statusEl = document.getElementById('syncStatusText');
+  if (!navigator.onLine) {
+    statusEl.textContent = 'Offline (saved locally)';
+    return;
+  }
+
   try {
+    // If there are unsynced offline edits, push them first before pulling
+    if (localStorage.getItem(PENDING_SYNC_KEY) === '1') {
+      statusEl.textContent = 'Syncing offline edits...';
+      await pushToGoogleSheets(state, cfg.sheetsUrl, cfg.sheetsSecret);
+      localStorage.removeItem(PENDING_SYNC_KEY);
+      statusEl.textContent = 'Synced offline edits ' + new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      showToast('Offline changes synced to Google Sheets!');
+      return;
+    }
+
     statusEl.textContent = 'Pulling from Sheets...';
     const remote = await pullFromGoogleSheets(cfg.sheetsUrl, cfg.sheetsSecret);
     state = { ...getDefaultData(), ...remote };
@@ -1279,8 +1304,20 @@ async function autoPullOnStartup() {
   }
 }
 
+window.addEventListener('online', () => {
+  autoPullOnStartup();
+});
+
+window.addEventListener('offline', () => {
+  const statusEl = document.getElementById('syncStatusText');
+  if (statusEl) statusEl.textContent = 'Offline (saved locally)';
+});
+
 /* ==================== INIT ==================== */
 document.addEventListener('DOMContentLoaded', () => {
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch((err) => console.warn('SW register failed:', err));
+  }
   document.getElementById('todayBadge').textContent = new Date().toLocaleDateString('en-IN', {
     weekday: 'short', day: '2-digit', month: 'short', year: 'numeric'
   });
